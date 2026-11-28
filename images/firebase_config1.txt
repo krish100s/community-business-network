@@ -1,3 +1,0 @@
-
-Firebase config values now live in `.env` and are generated into `js/firebase-config.js` at build time.
-
