@@ -27,10 +27,10 @@ jobs:
       - run: node --check functions/cloudinary-upload.integration.test.js
       - run: node --check functions/scheduled-deletion.integration.test.js
       - run: node --check js/cloudinary-upload.js
-      - name: Configure dummy Cloudinary emulator parameters
+      - name: Configure dummy emulator parameters
         run: |
-          printf 'CLOUDINARY_CLOUD_NAME=local-dummy-cloud\nCLOUDINARY_API_KEY=local-dummy-key\n' > functions/.env.local
-          printf 'CLOUDINARY_API_SECRET=local-dummy-secret\n' > functions/.secret.local
+          printf 'SMTP_HOST=smtp.example.test\nSMTP_PORT=587\nSMTP_SECURE=false\nSMTP_USER=ci@example.test\nSMTP_FROM=ci@example.test\nCLOUDINARY_CLOUD_NAME=local-dummy-cloud\nCLOUDINARY_API_KEY=local-dummy-key\n' > functions/.env.local
+          printf 'SMTP_PASS=local-dummy-smtp-password\nCLOUDINARY_API_SECRET=local-dummy-secret\n' > functions/.secret.local
       - name: Firestore Rules
         run: npx firebase-tools@latest emulators:exec --project demo-growcommunitybiz --only firestore "npx mocha functions/firestore.rules.test.js --timeout 60000 --reporter spec"
       - name: Cloudinary configured
