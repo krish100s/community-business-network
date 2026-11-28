@@ -915,9 +915,8 @@ if(user){
 let adminLink = "";
 
 try {
-  const userDoc = await db.collection("users").doc(user.uid).get();
-  const role = userDoc.exists ? userDoc.data().role : "";
-  if (role === "admin" || user.email === "admin@community.business") {
+  const token = await user.getIdTokenResult();
+  if (token.claims.admin === true) {
     adminLink = `<a href="admin.html"><i class="fa-solid fa-shield-halved"></i> Admin Panel</a>`;
   }
 } catch (err) {
@@ -981,9 +980,8 @@ nav.classList.remove("active");
 if (user) {
   let adminLink = "";
   try {
-    const userDoc = await db.collection("users").doc(user.uid).get();
-    const role = userDoc.exists ? userDoc.data().role : "";
-    if (role === "admin" || user.email === "admin@community.business") {
+    const token = await user.getIdTokenResult();
+    if (token.claims.admin === true) {
       adminLink = `<a href="admin.html"><i class="fa-solid fa-shield-halved"></i> Admin Panel</a>`;
     }
   } catch (err) {

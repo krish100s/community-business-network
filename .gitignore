@@ -5,6 +5,7 @@ functions/node_modules/
 
 .env
 .env.*
+functions/.secret.local
 js/firebase-config.js
 
 .vscode/
