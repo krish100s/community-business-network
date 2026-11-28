@@ -3,7 +3,7 @@ name: Node 22 emulator tests
 on:
   pull_request:
   push:
-    branches: [main, ci/node22-verification]
+    branches: [main, ci/node22-verification, ci/node22-full-validation]
 
 jobs:
   emulator-tests:
