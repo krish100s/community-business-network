@@ -6,7 +6,7 @@ const projectId = process.env.GCLOUD_PROJECT || "demo-growcommunitybiz";
 const functionsPort = process.env.FUNCTIONS_EMULATOR_PORT || "15101";
 const authPort = process.env.FIREBASE_AUTH_EMULATOR_HOST ? process.env.FIREBASE_AUTH_EMULATOR_HOST.split(":").pop() : "19199";
 process.env.FIREBASE_AUTH_EMULATOR_HOST = process.env.FIREBASE_AUTH_EMULATOR_HOST || `127.0.0.1:${authPort}`;
-if (!admin.apps.length) admin.initializeApp({ projectId });
+if (!admin.getApps().length) admin.initializeApp({ projectId });
 const db = admin.firestore();
 
 async function createUser(email, adminClaim = false) {
