@@ -1,11 +1,14 @@
-const assert = require("assert");
-const admin = require("firebase-admin");
+﻿const assert = require("assert");
+const { getApps, initializeApp } = require("firebase-admin/app");
+const { getAuth } = require("firebase-admin/auth");
+const { getFirestore, Timestamp } = require("firebase-admin/firestore");
 
 const projectId = process.env.GCLOUD_PROJECT || "demo-growcommunitybiz";
 const pubsubPort = Number(process.env.PUBSUB_EMULATOR_PORT || 18501);
-admin.initializeApp({ projectId });
-const db = admin.firestore();
-const auth = admin.auth();
+const app = getApps().length ? getApps()[0] : initializeApp({ projectId });
+const firestore = getFirestore(app);
+const db = firestore;
+const auth = getAuth(app);
 const createdUids = new Set();
 const createdJobs = new Set();
 
@@ -75,7 +78,7 @@ describe("Scheduled account deletion worker (demo emulators only)", function () 
     assert(failed.lastError);
     await db.collection("accountDeletionJobs").doc(job.id).update({
       stage: "auth",
-      nextRetryAt: admin.firestore.Timestamp.fromMillis(Date.now() - 1)
+      nextRetryAt: Timestamp.fromMillis(Date.now() - 1)
     });
     await publishScheduleEvent();
     const completed = await waitForJob(job.id, (data) => data.status === "complete");

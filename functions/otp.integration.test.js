@@ -1,12 +1,15 @@
-const assert = require("assert");
+﻿const assert = require("assert");
 const net = require("net");
 const crypto = require("crypto");
-const admin = require("firebase-admin");
+const { getApps, initializeApp } = require("firebase-admin/app");
+const { getAuth } = require("firebase-admin/auth");
+const { getFirestore, FieldValue, Timestamp } = require("firebase-admin/firestore");
 
 const projectId = process.env.GCLOUD_PROJECT || "demo-growcommunitybiz";
 const functionsPort = Number(process.env.FUNCTIONS_EMULATOR_PORT || 15101);
-admin.initializeApp({ projectId });
-const firestore = admin.firestore();
+const app = getApps().length ? getApps()[0] : initializeApp({ projectId });
+const auth = getAuth(app);
+const firestore = getFirestore(app);
 const email = `otp-test-${Date.now()}@example.test`;
 const password = "InitialPass123!";
 let user;
@@ -85,14 +88,14 @@ describe("OTP callable Functions (Firebase emulators only)", function () {
 
   before(async function () {
     await startSmtpSink();
-    user = await admin.auth().createUser({ email, password, emailVerified: true });
+    user = await auth.createUser({ email, password, emailVerified: true });
     await firestore.collection("users").doc(user.uid).set({
-      uid: user.uid, email, fullname: "OTP Test User", createdAt: admin.firestore.FieldValue.serverTimestamp()
+      uid: user.uid, email, fullname: "OTP Test User", createdAt: FieldValue.serverTimestamp()
     });
   });
 
   after(async function () {
-    if (user) await admin.auth().deleteUser(user.uid);
+    if (user) await auth.deleteUser(user.uid);
     await firestore.collection("users").doc(user.uid).delete().catch(() => {});
     await firestore.collection("passwordResetOtps").where("email", "==", email).get().then(async (snap) => {
       const batch = firestore.batch();
@@ -132,14 +135,14 @@ describe("OTP callable Functions (Firebase emulators only)", function () {
 
   it("rejects expired and invalid reset sessions", async function () {
     const ref = firestore.collection("passwordResetOtps").doc("expired-session");
-    await ref.set({ email, otpHash: "x", expiresAt: admin.firestore.Timestamp.fromMillis(Date.now() - 1), used: false, verified: false, attempts: 0, maxAttempts: 5 });
+    await ref.set({ email, otpHash: "x", expiresAt: Timestamp.fromMillis(Date.now() - 1), used: false, verified: false, attempts: 0, maxAttempts: 5 });
     await assert.rejects(callFunction("verifyEmailResetOtp", { email, sessionId: ref.id, otp: "123456" }), (error) => error.code === "DEADLINE_EXCEEDED");
     await assert.rejects(callFunction("resetPasswordWithEmailOtp", { email, sessionId: "missing-session", newPassword: "NewPass123!" }), (error) => error.code === "PERMISSION_DENIED");
   });
 
   it("verifies once, resets the emulator account, and rejects session replay", async function () {
     const rateKey = crypto.createHash("sha256").update(email).digest("hex");
-    await firestore.collection("passwordResetRateLimits").doc(rateKey).set({ lastSentAt: admin.firestore.Timestamp.fromMillis(Date.now() - 61000) });
+    await firestore.collection("passwordResetRateLimits").doc(rateKey).set({ lastSentAt: Timestamp.fromMillis(Date.now() - 61000) });
     smtpMessages = [];
     const result = await callFunction("sendEmailResetOtp", { email });
     const otp = otpFromMessage(await waitForMessage());

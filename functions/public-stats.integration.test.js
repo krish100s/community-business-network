@@ -1,5 +1,7 @@
-const assert = require("assert");
-const admin = require("firebase-admin");
+﻿const assert = require("assert");
+const { getApps, initializeApp } = require("firebase-admin/app");
+const { getAuth } = require("firebase-admin/auth");
+const { getFirestore } = require("firebase-admin/firestore");
 
 const projectId = process.env.GCLOUD_PROJECT || "demo-growcommunitybiz";
 const authPort = Number(process.env.AUTH_EMULATOR_PORT || 19199);
@@ -8,13 +10,14 @@ const functionsPort = Number(process.env.FUNCTIONS_EMULATOR_PORT || 15101);
 process.env.GCLOUD_PROJECT = projectId;
 process.env.FIREBASE_CONFIG = JSON.stringify({ projectId });
 process.env.FIREBASE_AUTH_EMULATOR_HOST = process.env.FIREBASE_AUTH_EMULATOR_HOST || `127.0.0.1:${authPort}`;
-if (!admin.apps.length) admin.initializeApp({ projectId });
-const db = admin.firestore();
+const app = getApps().length ? getApps()[0] : initializeApp({ projectId });
+const auth = getAuth(app);
+const firestore = getFirestore(app);
+const db = firestore;
 if (process.env.FIRESTORE_EMULATOR_HOST) {
   const [host, port] = process.env.FIRESTORE_EMULATOR_HOST.split(":");
   db.settings({ host: `${host}:${port}`, ssl: false });
 }
-const auth = admin.auth();
 const createdUids = new Set();
 
 function callableUrl(name) {

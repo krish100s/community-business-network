@@ -1,12 +1,15 @@
-const assert = require("assert");
-const admin = require("firebase-admin");
+﻿const assert = require("assert");
+const { getApps, initializeApp } = require("firebase-admin/app");
+const { getAuth } = require("firebase-admin/auth");
+const { getFirestore, Timestamp } = require("firebase-admin/firestore");
 
 const projectId = process.env.GCLOUD_PROJECT || "demo-growcommunitybiz";
 const authPort = Number(process.env.AUTH_EMULATOR_PORT || 19199);
 const functionsPort = Number(process.env.FUNCTIONS_EMULATOR_PORT || 15101);
-admin.initializeApp({ projectId });
-const db = admin.firestore();
-const auth = admin.auth();
+const app = getApps().length ? getApps()[0] : initializeApp({ projectId });
+const firestore = getFirestore(app);
+const auth = getAuth(app);
+const db = firestore;
 const createdUids = new Set();
 
 function callableUrl(name) {
@@ -72,7 +75,7 @@ async function processUntilComplete(jobId, token, seenStages = []) {
     const jobAfter = await readJob(jobId);
     seenStages.push(`${jobBefore.stage}:${result.status}->${jobAfter.stage}`);
     if (jobAfter.status === "pending" && jobAfter.nextRetryAt) {
-      await db.collection("accountDeletionJobs").doc(jobId).update({ nextRetryAt: admin.firestore.Timestamp.fromMillis(Date.now() - 1) });
+      await db.collection("accountDeletionJobs").doc(jobId).update({ nextRetryAt: Timestamp.fromMillis(Date.now() - 1) });
     }
   }
   throw new Error(`Deletion job ${jobId} did not complete`);
@@ -122,7 +125,7 @@ describe("Account deletion Functions (Firebase emulators only)", function () {
     const target = await createUser("concurrent");
     const requested = await callFunction("deleteUserAccount", { uid: target.uid }, adminToken);
     await db.collection("accountDeletionJobs").doc(requested.jobId).update({
-      leaseUntil: admin.firestore.Timestamp.fromMillis(Date.now() + 120000),
+      leaseUntil: Timestamp.fromMillis(Date.now() + 120000),
       leaseId: "test-held-lease"
     });
     const results = await Promise.all([
@@ -131,8 +134,8 @@ describe("Account deletion Functions (Firebase emulators only)", function () {
     ]);
     assert(results.every((result) => result.status === "busy_or_complete"));
     await db.collection("accountDeletionJobs").doc(requested.jobId).update({
-      leaseUntil: admin.firestore.Timestamp.fromMillis(Date.now() - 1),
-      nextRetryAt: admin.firestore.Timestamp.fromMillis(Date.now() - 1)
+      leaseUntil: Timestamp.fromMillis(Date.now() - 1),
+      nextRetryAt: Timestamp.fromMillis(Date.now() - 1)
     });
     const recovered = await callFunction("processAccountDeletion", { jobId: requested.jobId }, adminToken);
     assert.equal(recovered.success, true);
@@ -149,7 +152,7 @@ describe("Account deletion Functions (Firebase emulators only)", function () {
     assert.equal(failed.status, "pending");
     assert.equal(failed.retryCount, 1);
     assert(failed.lastError);
-    await jobRef.update({ stage: "posts", nextRetryAt: admin.firestore.Timestamp.fromMillis(Date.now() - 1) });
+    await jobRef.update({ stage: "posts", nextRetryAt: Timestamp.fromMillis(Date.now() - 1) });
     await processUntilComplete(jobRef.id, adminToken);
     assert.equal((await readJob(jobRef.id)).status, "complete");
     const replay = await callFunction("processAccountDeletion", { jobId: jobRef.id }, adminToken);

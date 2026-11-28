@@ -1,17 +1,21 @@
-const assert = require("assert");
+﻿const assert = require("assert");
 const crypto = require("crypto");
-const admin = require("firebase-admin");
+const { getApps, initializeApp } = require("firebase-admin/app");
+const { getAuth } = require("firebase-admin/auth");
+const { getFirestore } = require("firebase-admin/firestore");
 
 const projectId = process.env.GCLOUD_PROJECT || "demo-growcommunitybiz";
 const functionsPort = process.env.FUNCTIONS_EMULATOR_PORT || "15101";
 const authPort = process.env.FIREBASE_AUTH_EMULATOR_HOST ? process.env.FIREBASE_AUTH_EMULATOR_HOST.split(":").pop() : "19199";
 process.env.FIREBASE_AUTH_EMULATOR_HOST = process.env.FIREBASE_AUTH_EMULATOR_HOST || `127.0.0.1:${authPort}`;
-if (!admin.getApps().length) admin.initializeApp({ projectId });
-const db = admin.firestore();
+const app = getApps().length ? getApps()[0] : initializeApp({ projectId });
+const auth = getAuth(app);
+const firestore = getFirestore(app);
+const db = firestore;
 
 async function createUser(email, adminClaim = false) {
-  const user = await admin.auth().createUser({ email, password: "TestPass123!" });
-  if (adminClaim) await admin.auth().setCustomUserClaims(user.uid, { admin: true });
+  const user = await auth.createUser({ email, password: "TestPass123!" });
+  if (adminClaim) await auth.setCustomUserClaims(user.uid, { admin: true });
   await db.collection("users").doc(user.uid).set({ uid: user.uid, email, role: adminClaim ? "admin" : "user" });
   return user;
 }

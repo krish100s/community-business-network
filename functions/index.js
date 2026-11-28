@@ -1,8 +1,9 @@
-const functions = require("firebase-functions/v1");
-const admin = require("firebase-admin");
+﻿const functions = require("firebase-functions/v1");
 const nodemailer = require("nodemailer");
 const crypto = require("crypto");
-const { FieldPath, FieldValue, Timestamp } = require("firebase-admin/firestore");
+const { getApps, initializeApp } = require("firebase-admin/app");
+const { getAuth } = require("firebase-admin/auth");
+const { getFirestore, FieldPath, FieldValue, Timestamp } = require("firebase-admin/firestore");
 const { defineString, defineSecret } = require("firebase-functions/params");
 
 const SMTP_HOST = defineString("SMTP_HOST");
@@ -15,7 +16,9 @@ const CLOUDINARY_CLOUD_NAME = defineString("CLOUDINARY_CLOUD_NAME");
 const CLOUDINARY_API_KEY = defineString("CLOUDINARY_API_KEY");
 const CLOUDINARY_API_SECRET = defineSecret("CLOUDINARY_API_SECRET");
 
-admin.initializeApp();
+const app = getApps().length ? getApps()[0] : initializeApp();
+const auth = getAuth(app);
+const firestore = getFirestore(app);
 
 function requireAdmin(context) {
   if (!context.auth || context.auth.token.admin !== true) {
@@ -34,7 +37,7 @@ function cloudinarySignature(parameters, secret) {
 async function assertUploadOwner(uid, category, businessId) {
   if (category === "profile") return uid;
   if (!businessId) throw new functions.https.HttpsError("invalid-argument", "A business is required for this upload.");
-  const business = await admin.firestore().collection("businesses").doc(businessId).get();
+  const business = await firestore.collection("businesses").doc(businessId).get();
   if (!business.exists || (business.data().ownerUID !== uid && !(await isAdminUid(uid)))) {
     throw new functions.https.HttpsError("permission-denied", "You cannot upload for this business.");
   }
@@ -42,7 +45,7 @@ async function assertUploadOwner(uid, category, businessId) {
 }
 
 async function isAdminUid(uid) {
-  const user = await admin.auth().getUser(uid);
+  const user = await auth.getUser(uid);
   return user.customClaims && user.customClaims.admin === true;
 }
 
@@ -94,7 +97,7 @@ async function countAdministrators() {
   let nextPageToken;
   let count = 0;
   do {
-    const page = await admin.auth().listUsers(1000, nextPageToken);
+    const page = await auth.listUsers(1000, nextPageToken);
     count += page.users.filter((user) => user.customClaims && user.customClaims.admin === true).length;
     nextPageToken = page.pageToken;
   } while (nextPageToken);
@@ -107,7 +110,7 @@ async function listAdministratorUids() {
   const adminUids = [];
   let nextPageToken;
   do {
-    const page = await admin.auth().listUsers(1000, nextPageToken);
+    const page = await auth.listUsers(1000, nextPageToken);
     page.users.forEach((user) => {
       if (user.customClaims && user.customClaims.admin === true) adminUids.push(user.uid);
     });
@@ -117,7 +120,7 @@ async function listAdministratorUids() {
 }
 
 async function reconcileAdministratorRegistry() {
-  const ref = admin.firestore().collection("systemState").doc(ADMIN_REGISTRY_ID);
+  const ref = firestore.collection("systemState").doc(ADMIN_REGISTRY_ID);
   const adminUids = await listAdministratorUids();
   await ref.set({ adminUids, updatedAt: FieldValue.serverTimestamp() });
   return { ref, adminUids: new Set(adminUids) };
@@ -126,7 +129,7 @@ async function reconcileAdministratorRegistry() {
 const getAdministratorRegistry = reconcileAdministratorRegistry;
 
 async function assertNotLastAdministrator(uid) {
-  const target = await admin.auth().getUser(uid);
+  const target = await auth.getUser(uid);
   const { adminUids } = await getAdministratorRegistry();
   if (target.customClaims && target.customClaims.admin === true && adminUids.size <= 1) {
     throw new functions.https.HttpsError("failed-precondition", "The last administrator cannot be removed or disabled.");
@@ -134,7 +137,7 @@ async function assertNotLastAdministrator(uid) {
 }
 
 async function restoreUserClaims(uid, claims) {
-  await admin.auth().setCustomUserClaims(uid, claims);
+  await auth.setCustomUserClaims(uid, claims);
   await reconcileAdministratorRegistry();
 }
 
@@ -142,7 +145,6 @@ const ADMIN_OPERATION_LOCK_ID = "administrator-role-operation";
 const ADMIN_OPERATION_LEASE_MS = 30 * 1000;
 
 async function withAdministratorOperationLock(operation) {
-  const firestore = admin.firestore();
   const lockRef = firestore.collection("systemLocks").doc(ADMIN_OPERATION_LOCK_ID);
   const lockId = crypto.randomUUID();
   const now = Date.now();
@@ -175,14 +177,13 @@ async function withAdministratorOperationLock(operation) {
 async function deleteQueryDocuments(query) {
   const snapshot = await query.get();
   if (snapshot.empty) return;
-  const batch = admin.firestore().batch();
+  const batch = firestore.batch();
   snapshot.docs.forEach((doc) => batch.delete(doc.ref));
   await batch.commit();
 }
 
 async function initializePublicStats(data, context) {
   requireAdmin(context);
-  const firestore = admin.firestore();
   const statsRef = firestore.collection("publicStats").doc("site");
   try {
     return await firestore.runTransaction(async (transaction) => {
@@ -220,7 +221,6 @@ async function updatePublicStats(change, field, eventId) {
     : change.before.exists && !change.after.exists ? -1
       : 0;
   if (!delta) return null;
-  const firestore = admin.firestore();
   const eventRef = firestore.collection("publicStatsEvents").doc(eventId);
   const statsRef = firestore.collection("publicStats").doc("site");
   await firestore.runTransaction(async (transaction) => {
@@ -248,7 +248,7 @@ exports.updatePublicStatsOnPostChange = functions.firestore.document("business_p
 
 exports.listAdminUsers = functions.https.onCall(async (data, context) => {
   requireAdmin(context);
-  const snapshot = await admin.firestore().collection("users").get();
+  const snapshot = await firestore.collection("users").get();
   return {
     users: snapshot.docs.map((userDoc) => {
       const data = userDoc.data() || {};
@@ -269,21 +269,21 @@ exports.setUserAdminRole = functions.https.onCall(async (data, context) => {
   const enabled = data && data.enabled === true;
   return withAdministratorOperationLock(async () => {
     if (!enabled) await assertNotLastAdministrator(uid);
-    const user = await admin.auth().getUser(uid);
+    const user = await auth.getUser(uid);
     const claims = { ...(user.customClaims || {}) };
     const previousClaims = { ...claims };
     if (enabled) claims.admin = true;
     else delete claims.admin;
 
     if (enabled) {
-      const userRef = admin.firestore().collection("users").doc(uid);
+      const userRef = firestore.collection("users").doc(uid);
       const previousRole = (await userRef.get()).data()?.role;
-      await admin.firestore().collection("users").doc(uid).set({
+      await firestore.collection("users").doc(uid).set({
         role: "admin",
         updatedAt: FieldValue.serverTimestamp()
       }, { merge: true });
       try {
-        await admin.auth().setCustomUserClaims(uid, claims);
+        await auth.setCustomUserClaims(uid, claims);
         await reconcileAdministratorRegistry();
       } catch (error) {
         await userRef.set({
@@ -294,9 +294,9 @@ exports.setUserAdminRole = functions.https.onCall(async (data, context) => {
         throw error;
       }
     } else {
-      await admin.auth().setCustomUserClaims(uid, claims);
+      await auth.setCustomUserClaims(uid, claims);
       try {
-        await admin.firestore().collection("users").doc(uid).set({
+        await firestore.collection("users").doc(uid).set({
           role: "user",
           updatedAt: FieldValue.serverTimestamp()
         }, { merge: true });
@@ -316,16 +316,16 @@ exports.disableUserAccount = functions.https.onCall(async (data, context) => {
   const uid = validateUid(data && data.uid);
   return withAdministratorOperationLock(async () => {
     await assertNotLastAdministrator(uid);
-    const target = await admin.auth().getUser(uid);
-    await admin.auth().updateUser(uid, { disabled: true });
+    const target = await auth.getUser(uid);
+    await auth.updateUser(uid, { disabled: true });
     try {
-      await admin.firestore().collection("users").doc(uid).set({
+      await firestore.collection("users").doc(uid).set({
         accountStatus: "disabled",
         updatedAt: FieldValue.serverTimestamp()
       }, { merge: true });
       await reconcileAdministratorRegistry();
     } catch (error) {
-      await admin.auth().updateUser(uid, { disabled: target.disabled }).catch(() => {});
+      await auth.updateUser(uid, { disabled: target.disabled }).catch(() => {});
       throw error;
     }
     return { success: true, uid, disabled: true };
@@ -337,7 +337,7 @@ exports.deleteUserAccount = functions.https.onCall(async (data, context) => {
   const uid = validateUid(data && data.uid);
   return withAdministratorOperationLock(async () => {
     await assertNotLastAdministrator(uid);
-    const jobRef = admin.firestore().collection("accountDeletionJobs").doc();
+    const jobRef = firestore.collection("accountDeletionJobs").doc();
     await jobRef.set({
       targetUID: uid,
       status: "pending",
@@ -351,7 +351,6 @@ exports.deleteUserAccount = functions.https.onCall(async (data, context) => {
 });
 
 async function processDeletionJobStep(jobId) {
-  const firestore = admin.firestore();
   const jobRef = firestore.collection("accountDeletionJobs").doc(jobId);
   const jobSnap = await jobRef.get();
   if (!jobSnap.exists) throw new functions.https.HttpsError("not-found", "Deletion job not found.");
@@ -411,7 +410,7 @@ async function processDeletionJobStep(jobId) {
   if (job.stage === "auth") {
     await withAdministratorOperationLock(async () => {
       await assertNotLastAdministrator(uid);
-      await admin.auth().deleteUser(uid);
+      await auth.deleteUser(uid);
       await reconcileAdministratorRegistry();
     });
     await jobRef.update({ stage: "complete", status: "complete", updatedAt: FieldValue.serverTimestamp() });
@@ -422,7 +421,7 @@ async function processDeletionJobStep(jobId) {
 }
 
 async function claimDeletionJob(jobRef) {
-  return admin.firestore().runTransaction(async (transaction) => {
+  return firestore.runTransaction(async (transaction) => {
     const current = await transaction.get(jobRef);
     const data = current.data() || {};
     const now = Date.now();
@@ -451,7 +450,7 @@ exports.processAccountDeletion = functions.https.onCall(async (data, context) =>
   requireAdmin(context);
   const jobId = String(data && data.jobId || "").trim();
   if (!jobId) throw new functions.https.HttpsError("invalid-argument", "A deletion job ID is required.");
-  const jobRef = admin.firestore().collection("accountDeletionJobs").doc(jobId);
+  const jobRef = firestore.collection("accountDeletionJobs").doc(jobId);
   if (!await claimDeletionJob(jobRef)) return { success: true, status: "busy_or_complete" };
   try {
     const result = await processDeletionJobStep(jobId);
@@ -472,7 +471,7 @@ exports.processAccountDeletion = functions.https.onCall(async (data, context) =>
 });
 
 exports.processPendingAccountDeletions = functions.pubsub.schedule("every 5 minutes").onRun(async () => {
-  const snapshot = await admin.firestore().collection("accountDeletionJobs")
+  const snapshot = await firestore.collection("accountDeletionJobs")
     .where("status", "in", ["pending", "running"]).limit(25).get();
   for (const job of snapshot.docs) {
     const claimed = await claimDeletionJob(job.ref);
@@ -544,13 +543,13 @@ exports.sendEmailResetOtp = functions.runWith({ secrets: [SMTP_PASS] }).https.on
     throw new functions.https.HttpsError("invalid-argument", "Email is required.");
   }
 
-  const snapshot = await admin.firestore().collection("users").where("email", "==", email).limit(1).get();
+  const snapshot = await firestore.collection("users").where("email", "==", email).limit(1).get();
   if (snapshot.empty) {
     throw new functions.https.HttpsError("not-found", "No account found for that email.");
   }
 
   const rateKey = crypto.createHash("sha256").update(email).digest("hex");
-  const rateRef = admin.firestore().collection("passwordResetRateLimits").doc(rateKey);
+  const rateRef = firestore.collection("passwordResetRateLimits").doc(rateKey);
   const rateDoc = await rateRef.get();
   if (rateDoc.exists && rateDoc.data().lastSentAt && Date.now() - rateDoc.data().lastSentAt.toMillis() < OTP_RESEND_COOLDOWN_MS) {
     throw new functions.https.HttpsError("resource-exhausted", "Please wait before requesting another code.");
@@ -560,7 +559,7 @@ exports.sendEmailResetOtp = functions.runWith({ secrets: [SMTP_PASS] }).https.on
   const sessionId = crypto.randomUUID();
   const expiresAt = Date.now() + OTP_TTL_MS;
 
-  await admin.firestore().collection("passwordResetOtps").doc(sessionId).set({
+  await firestore.collection("passwordResetOtps").doc(sessionId).set({
     email,
     otpHash: hashOtp(otp),
     createdAt: FieldValue.serverTimestamp(),
@@ -602,8 +601,8 @@ exports.verifyEmailResetOtp = functions.https.onCall(async (data) => {
     throw new functions.https.HttpsError("invalid-argument", "Email, OTP, and session ID are required.");
   }
 
-  const ref = admin.firestore().collection("passwordResetOtps").doc(sessionId);
-  const result = await admin.firestore().runTransaction(async (transaction) => {
+  const ref = firestore.collection("passwordResetOtps").doc(sessionId);
+  const result = await firestore.runTransaction(async (transaction) => {
     const doc = await transaction.get(ref);
     if (!doc.exists) return "missing";
     const dataDoc = doc.data() || {};
@@ -636,7 +635,7 @@ exports.resetPasswordWithEmailOtp = functions.https.onCall(async (data) => {
     throw new functions.https.HttpsError("invalid-argument", "Password must be at least 8 characters.");
   }
 
-  const sessionDoc = await admin.firestore().collection("passwordResetOtps").doc(sessionId).get();
+  const sessionDoc = await firestore.collection("passwordResetOtps").doc(sessionId).get();
   if (!sessionDoc.exists || !sessionDoc.data().verified || sessionDoc.data().used) {
     throw new functions.https.HttpsError("permission-denied", "Email OTP verification required.");
   }
@@ -648,8 +647,8 @@ exports.resetPasswordWithEmailOtp = functions.https.onCall(async (data) => {
     throw new functions.https.HttpsError("permission-denied", "Email does not match verified session.");
   }
 
-  const userRecord = await admin.auth().getUserByEmail(email);
-  await admin.firestore().runTransaction(async (transaction) => {
+  const userRecord = await auth.getUserByEmail(email);
+  await firestore.runTransaction(async (transaction) => {
     const latest = await transaction.get(sessionDoc.ref);
     const latestData = latest.data() || {};
     if (!latest.exists || !latestData.verified || latestData.used) {
@@ -657,7 +656,7 @@ exports.resetPasswordWithEmailOtp = functions.https.onCall(async (data) => {
     }
     transaction.update(sessionDoc.ref, { used: true, usedAt: FieldValue.serverTimestamp() });
   });
-  await admin.auth().updateUser(userRecord.uid, { password: newPassword });
+  await auth.updateUser(userRecord.uid, { password: newPassword });
 
   return { success: true };
 });
