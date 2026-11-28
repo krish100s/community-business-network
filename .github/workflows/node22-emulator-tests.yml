@@ -43,7 +43,15 @@ jobs:
           trap 'mv functions/.secret.local.test-backup functions/.secret.local' EXIT
           npx firebase-tools@latest emulators:exec --project demo-growcommunitybiz --only auth,firestore,functions "npx mocha functions/cloudinary-upload.integration.test.js --timeout 120000 --reporter spec"
       - name: OTP
-        run: npx firebase-tools@latest emulators:exec --project demo-growcommunitybiz --only auth,firestore,functions "npx mocha functions/otp.integration.test.js --timeout 120000 --reporter spec"
+        env:
+          SMTP_HOST: 127.0.0.1
+          SMTP_PORT: 2525
+          SMTP_SECURE: false
+          SMTP_USER: ci@example.test
+          SMTP_FROM: ci@example.test
+        run: |
+          printf 'SMTP_HOST=127.0.0.1\nSMTP_PORT=2525\nSMTP_SECURE=false\nSMTP_USER=ci@example.test\nSMTP_FROM=ci@example.test\nCLOUDINARY_CLOUD_NAME=local-dummy-cloud\nCLOUDINARY_API_KEY=local-dummy-key\n' > functions/.env.local
+          npx firebase-tools@latest emulators:exec --project demo-growcommunitybiz --only auth,firestore,functions "npx mocha functions/otp.integration.test.js --timeout 120000 --reporter spec"
       - name: Account deletion
         run: npx firebase-tools@latest emulators:exec --project demo-growcommunitybiz --only auth,firestore,functions "npx mocha functions/account-deletion.integration.test.js --timeout 120000 --reporter spec"
       - name: Public statistics
