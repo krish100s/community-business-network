@@ -7,8 +7,10 @@ functions/node_modules/
 .env.*
 functions/.secret.local
 js/firebase-config.js
+dist/
 
 .vscode/
 
 .DS_Store
 Thumbs.db
+*-debug.log

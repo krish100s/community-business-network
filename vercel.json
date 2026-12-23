@@ -1,4 +1,32 @@
 {
   "buildCommand": "npm run build",
-  "outputDirectory": "."
+  "outputDirectory": "dist",
+  "cleanUrls": true,
+  "trailingSlash": false,
+  "redirects": [
+    { "source": "/kruti_yoga_club", "destination": "/businesses", "permanent": true },
+    { "source": "/vs_tuitions", "destination": "/businesses?category=Education", "permanent": true },
+    { "source": "/kruti_yoga_club.html", "destination": "/businesses", "permanent": true },
+    { "source": "/vs_tuitions.html", "destination": "/businesses?category=Education", "permanent": true }
+  ],
+  "rewrites": [
+    { "source": "/", "destination": "/api/page" },
+    { "source": "/businesses", "destination": "/api/page" },
+    { "source": "/businesses/:slug", "destination": "/api/page" },
+    { "source": "/business-details", "destination": "/api/page" },
+    { "source": "/posts", "destination": "/api/page" },
+    { "source": "/gu", "destination": "/api/page" },
+    { "source": "/gu/(.*)", "destination": "/api/page" },
+    { "source": "/sitemap.xml", "destination": "/api/page" },
+    { "source": "/robots.txt", "destination": "/api/page" }
+  ],
+  "headers": [
+    { "source": "/(.*)", "headers": [
+      { "key": "X-Content-Type-Options", "value": "nosniff" },
+      { "key": "X-Frame-Options", "value": "SAMEORIGIN" },
+      { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" }
+    ] },
+    { "source": "/fonts/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }] },
+    { "source": "/images/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=604800" }] }
+  ]
 }

@@ -2,7 +2,11 @@
   "name": "community-business-project",
   "private": true,
   "scripts": {
-    "build": "node scripts/generate-firebase-config.js",
+    "dev": "node --watch-path=scripts --watch-path=site --watch-path=api scripts/dev.mjs",
+    "emulators": "firebase emulators:start --project demo-growcommunitybiz --only auth,firestore,functions",
+    "seed": "node scripts/seed.mjs",
+    "build": "node scripts/build.mjs && node scripts/generate-firebase-config.js",
+    "test": "node --test scripts/view.test.mjs",
     "test:rules": "firebase emulators:exec --only firestore \"mocha functions/firestore.rules.test.js\""
   },
   "version": "1.0.0",

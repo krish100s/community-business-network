@@ -51,6 +51,6 @@ if (missing.length) {
 }
 
 const output = `window.FIREBASE_CONFIG = ${JSON.stringify(config, null, 2)};\n`;
-const target = path.join(rootDir, "js", "firebase-config.js");
+const target = path.join(rootDir, "dist", "js", "firebase-config.js");
 fs.writeFileSync(target, output, "utf8");
 console.log(`Wrote ${path.relative(rootDir, target)}`);
