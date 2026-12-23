@@ -2,7 +2,12 @@
   "name": "community-business-project",
   "private": true,
   "scripts": {
-    "build": "node scripts/generate-firebase-config.js"
+    "dev": "node --watch-path=scripts --watch-path=site --watch-path=api scripts/dev.mjs",
+    "emulators": "firebase emulators:start --project demo-growcommunitybiz --only auth,firestore,functions",
+    "seed": "node scripts/seed.mjs",
+    "build": "node scripts/build.mjs && node scripts/generate-firebase-config.js",
+    "test": "node --test scripts/view.test.mjs",
+    "test:rules": "firebase emulators:exec --only firestore \"mocha functions/firestore.rules.test.js\""
   },
   "version": "1.0.0",
   "description": "",
@@ -20,7 +25,12 @@
   },
   "homepage": "https://github.com/krish100s/community-business-network#readme",
   "dependencies": {
-    "firebase-admin": "^14.2.0",
+    "firebase-admin": "^14.5.1",
     "resend": "^6.18.0"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^6.0.0",
+    "firebase": "^13.4.0",
+    "mocha": "^12.0.3"
   }
 }

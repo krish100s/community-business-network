@@ -219,7 +219,8 @@ auth.onAuthStateChanged(async (user) => {
     const doc = await db.collection("users").doc(user.uid).get();
     if (!doc.exists) return;
     const d = doc.data();
-    const isAdmin = d.role === "admin" || user.email === "admin@community.business";
+    const token = await user.getIdTokenResult();
+    const isAdmin = token.claims.admin === true;
     document.getElementById("adminPanelLink").innerHTML = isAdmin ? '<a href="admin.html"><i class="fa-solid fa-shield-halved"></i> Admin Panel</a>' : '';
     const businessSnapshot = await db.collection("businesses").where("ownerUID", "==", user.uid).get();
     document.getElementById("businessCount").textContent = businessSnapshot.size;

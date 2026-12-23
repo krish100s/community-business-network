@@ -1,0 +1,138 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function isAdmin() {
+      return signedIn()
+        && ('admin' in request.auth.token)
+        && request.auth.token.admin == true;
+    }
+    function isSelf(uid) { return signedIn() && request.auth.uid == uid; }
+    function ownsBusiness(id) {
+      return signedIn() && get(/databases/$(database)/documents/businesses/$(id)).data.ownerUID == request.auth.uid;
+    }
+    function validOwner(uid) {
+      return exists(/databases/$(database)/documents/users/$(uid))
+        && get(/databases/$(database)/documents/users/$(uid)).data.uid == uid;
+    }
+    function validBusinessFields() {
+      return request.resource.data.keys().hasOnly([
+          'businessName', 'category', 'phone', 'email', 'location', 'description',
+          'whatsapp', 'instagram', 'linkedin', 'businessImages', 'businessImageAssets', 'logoURL', 'logoAsset',
+          'ownerUID', 'createdAt'
+        ])
+        && request.resource.data.businessName is string
+        && request.resource.data.businessName.size() <= 150
+        && request.resource.data.category is string
+        && request.resource.data.category.size() <= 80
+        && request.resource.data.description is string
+        && request.resource.data.description.size() <= 5000
+        && request.resource.data.businessImages is list
+        && request.resource.data.businessImages.size() <= 6
+        && (!('businessImageAssets' in request.resource.data) || request.resource.data.businessImageAssets is list)
+        && (!('logoAsset' in request.resource.data) || request.resource.data.logoAsset is map);
+    }
+    function validPostFields() {
+      return request.resource.data.keys().hasOnly(['businessId', 'ownerUID', 'imageURL', 'imageAsset', 'caption', 'createdAt'])
+        && request.resource.data.businessId is string
+        && request.resource.data.caption is string
+        && request.resource.data.caption.size() <= 5000
+        && request.resource.data.imageURL is string
+        && request.resource.data.imageURL.size() <= 2000
+        && (!('imageAsset' in request.resource.data) || request.resource.data.imageAsset is map);
+    }
+
+    match /users/{uid} {
+      allow read: if isSelf(uid) || isAdmin();
+      allow create: if isSelf(uid)
+        && request.resource.data.uid == uid
+        && request.resource.data.email == request.auth.token.email
+        && !('role' in request.resource.data)
+        && request.resource.data.keys().hasOnly(['fullname', 'email', 'uid', 'createdAt']);
+      allow update: if isSelf(uid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'fullname', 'businessname', 'phone', 'location', 'about', 'whatsapp',
+          'instagram', 'linkedin', 'profilePhoto', 'profilePhotoAsset'
+        ]);
+      allow update, delete: if isAdmin();
+    }
+
+    match /businesses/{businessId} {
+      allow read: if true;
+      allow create: if signedIn()
+        && validBusinessFields()
+        && ((isAdmin() && validOwner(request.resource.data.ownerUID))
+          || request.resource.data.ownerUID == request.auth.uid);
+      allow update: if isAdmin()
+        && validBusinessFields()
+        && request.resource.data.ownerUID == resource.data.ownerUID
+        && request.resource.data.createdAt == resource.data.createdAt
+        || (signedIn()
+          && resource.data.ownerUID == request.auth.uid
+          && request.resource.data.ownerUID == resource.data.ownerUID
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'businessName', 'category', 'phone', 'email', 'location', 'description',
+            'whatsapp', 'instagram', 'linkedin', 'businessImages', 'businessImageAssets', 'logoURL', 'logoAsset'
+          ])
+          && request.resource.data.businessName is string
+          && request.resource.data.businessName.size() <= 150
+          && request.resource.data.category is string
+          && request.resource.data.category.size() <= 80
+          && request.resource.data.description is string
+          && request.resource.data.description.size() <= 5000
+          && request.resource.data.businessImages is list
+          && request.resource.data.businessImages.size() <= 6
+          && (!('businessImageAssets' in request.resource.data) || request.resource.data.businessImageAssets is list)
+          && (!('logoAsset' in request.resource.data) || request.resource.data.logoAsset is map));
+      allow delete: if isAdmin() || (signedIn() && resource.data.ownerUID == request.auth.uid);
+    }
+
+    match /business_posts/{postId} {
+      allow read: if true;
+      allow create: if signedIn()
+        && validPostFields()
+        && ((isAdmin()
+          && validOwner(request.resource.data.ownerUID)
+          && exists(/databases/$(database)/documents/businesses/$(request.resource.data.businessId)))
+          || (request.resource.data.ownerUID == request.auth.uid
+            && ownsBusiness(request.resource.data.businessId)));
+      allow update: if isAdmin()
+        && validPostFields()
+        && request.resource.data.ownerUID == resource.data.ownerUID
+        && request.resource.data.businessId == resource.data.businessId
+        && exists(/databases/$(database)/documents/businesses/$(request.resource.data.businessId))
+        || (signedIn()
+          && (resource.data.ownerUID == request.auth.uid || ownsBusiness(resource.data.businessId))
+          && request.resource.data.ownerUID == resource.data.ownerUID
+          && request.resource.data.businessId == resource.data.businessId
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['imageURL', 'imageAsset', 'caption'])
+          && request.resource.data.caption is string
+          && request.resource.data.caption.size() <= 5000
+        && request.resource.data.imageURL is string
+          && request.resource.data.imageURL.size() <= 2000
+          && (!('imageAsset' in request.resource.data) || request.resource.data.imageAsset is map));
+      allow delete: if isAdmin()
+        || (signedIn() && (resource.data.ownerUID == request.auth.uid || ownsBusiness(resource.data.businessId)));
+    }
+
+    match /passwordResetOtps/{sessionId} {
+      allow read, write: if false;
+    }
+
+    match /publicStats/{statId} {
+      allow read: if statId == 'site';
+      allow write: if false;
+    }
+
+    match /reports/{reportId} {
+      allow create: if signedIn()
+        && request.resource.data.reporterUID == request.auth.uid
+        && request.resource.data.keys().hasOnly([
+          'reporterUID', 'targetType', 'targetId', 'reason', 'details', 'status', 'createdAt'
+        ]);
+      allow read, update, delete: if isAdmin();
+    }
+  }
+}

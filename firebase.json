@@ -2,13 +2,30 @@
   "functions": {
     "source": "functions"
   },
+  "firestore": {
+    "rules": "firestore.rules"
+  },
   "hosting": {
-    "public": ".",
+    "public": "dist",
     "ignore": [
       "firebase.json",
       "**/.*",
       "**/node_modules/**",
       "functions"
     ]
+  },
+  "emulators": {
+    "auth": {
+      "port": 19199
+    },
+    "firestore": {
+      "port": 18181
+    },
+    "functions": {
+      "port": 15101
+    },
+    "pubsub": {
+      "port": 18501
+    }
   }
 }

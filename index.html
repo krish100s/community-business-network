@@ -885,9 +885,8 @@ nav.classList.remove("active");
 if(user){
 let adminLink = "";
 try {
-  const userDoc = await db.collection("users").doc(user.uid).get();
-  const role = userDoc.exists ? userDoc.data().role : "";
-  if (role === "admin" || user.email === "admin@community.business") {
+  const token = await user.getIdTokenResult();
+  if (token.claims.admin === true) {
     adminLink = `<a href="admin.html"><i class="fa-solid fa-shield-halved"></i> Admin Panel</a>`;
   }
 } catch (err) {
@@ -928,27 +927,29 @@ loadFeaturedBusinesses();
 loadHomepageStats();
 
 async function loadHomepageStats() {
+  try {
+    const [statsDoc, businessSnapshot] = await Promise.all([
+      db.collection("publicStats").doc("site").get(),
+      db.collection("businesses").get()
+    ]);
+    const stats = statsDoc.exists ? statsDoc.data() : {};
 
-    const businesses = await db.collection("businesses").get();
-    const users = await db.collection("users").get();
-    const posts = await db.collection("business_posts").get();
-
-    // Business Count
-    const businessValue = businesses.size + "+";
+    // Counts are maintained by trusted Functions; the client cannot write them.
+    const businessValue = Number(stats.businessCount || 0) + "+";
     document.getElementById("liveBusinesses").dataset.countTarget = businessValue;
     document.getElementById("statBusinesses").dataset.countTarget = businessValue;
     document.getElementById("liveBusinesses").innerText = businessValue;
     document.getElementById("statBusinesses").innerText = businessValue;
 
     // User Count
-    const userValue = users.size + "+";
+    const userValue = Number(stats.userCount || 0) + "+";
     document.getElementById("liveUsers").dataset.countTarget = userValue;
     document.getElementById("statUsers").dataset.countTarget = userValue;
     document.getElementById("liveUsers").innerText = userValue;
     document.getElementById("statUsers").innerText = userValue;
 
     // Posts Count
-    const postValue = posts.size + "+";
+    const postValue = Number(stats.postCount || 0) + "+";
     document.getElementById("livePosts").dataset.countTarget = postValue;
     document.getElementById("statPosts").dataset.countTarget = postValue;
     document.getElementById("livePosts").innerText = postValue;
@@ -957,7 +958,7 @@ async function loadHomepageStats() {
     // Categories Count
     const categories = new Set();
 
-    businesses.forEach(doc => {
+    businessSnapshot.forEach(doc => {
         const data = doc.data();
         if (data.category) {
             categories.add(data.category);
@@ -978,6 +979,13 @@ async function loadHomepageStats() {
       window.GCBAnimateCountUp(document.getElementById("statPosts"));
       window.GCBAnimateCountUp(statCategories);
     }
+  } catch (error) {
+    console.warn("Homepage statistics unavailable:", error);
+    ["liveBusinesses", "statBusinesses", "liveUsers", "statUsers", "livePosts", "statPosts", "statCategories"].forEach((id) => {
+      const element = document.getElementById(id);
+      if (element) element.innerText = "—";
+    });
+  }
 }
 
 async function loadFeaturedBusinesses(){

@@ -168,9 +168,8 @@ async function updateNavbar(user){
   if(user){
     let adminLink="";
     try{
-      const userDoc=await db.collection("users").doc(user.uid).get();
-      const role=userDoc.exists?userDoc.data().role:"";
-      if(role==="admin"||user.email==="admin@community.business"){adminLink=`<a href="admin.html"><i class="fa-solid fa-shield-halved"></i> Admin Panel</a>`;}
+      const token=await user.getIdTokenResult();
+      if(token.claims.admin===true){adminLink=`<a href="admin.html"><i class="fa-solid fa-shield-halved"></i> Admin Panel</a>`;}
     }catch(err){console.warn("Admin lookup failed:",err);}
     nav.innerHTML=`<a href="index.html"><i class="fa-solid fa-house"></i> Home</a><a href="businesses.html"><i class="fa-solid fa-shop"></i> Businesses</a><a href="posts.html"><i class="fa-solid fa-image"></i> Posts</a><a href="about.html"><i class="fa-solid fa-circle-info"></i> About</a><a href="profile.html"><i class="fa-solid fa-user"></i> My Profile</a>${adminLink}<a href="#" onclick="logoutUser();return false;"><i class="fa-solid fa-right-from-bracket"></i> Sign Out</a>`;
   }else{

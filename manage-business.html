@@ -333,9 +333,11 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-functions-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script src="js/firebase-config.js"></script>
 <script src="js/firebase.js"></script>
+<script src="js/cloudinary-upload.js"></script>
 <script src="js/notifications.js"></script>
 <script>
 const businessParams = new URLSearchParams(window.location.search);
@@ -343,6 +345,8 @@ const businessId = businessParams.get("id");
 let profilePhotoURL="";
 let loadedBusinessId = businessId || "";
 let businessImageURLs = [];
+let businessImageAssets = [];
+let logoAsset = null;
 
 function toggleMenu(){document.getElementById("navbarLinks").classList.toggle("active");}
 function getInitials(name){if(!name)return"?";const w=name.trim().split(/\s+/);return w.length>=2?(w[0][0]+w[1][0]).toUpperCase():name.substring(0,2).toUpperCase();}
@@ -380,7 +384,7 @@ function removeBusinessImage(index){
 }
 function showToast(msg,isError=false){const t=document.getElementById("toast");document.getElementById("toastMsg").textContent=msg;t.querySelector("i").style.color=isError?"#ef4444":"#22c55e";t.querySelector("i").className=isError?"fas fa-circle-xmark":"fas fa-circle-check";t.classList.add("show");setTimeout(()=>t.classList.remove("show"),3000);}
 function logoutUser(){auth.signOut().then(()=>{window.location.href="login.html";}).catch(e=>GCBNotify.error(e.message));}
-document.getElementById("uploadProfileBtn").addEventListener("click",async function(){const file=document.getElementById("profilePhotoInput").files[0];if(!file){GCBNotify.warning("Please select a logo first.");return;}try{const formData=new FormData();formData.append("file",file);formData.append("upload_preset","business_logos");const response=await fetch("https://api.cloudinary.com/v1_1/dzpzmkhoj/image/upload",{method:"POST",body:formData});const data=await response.json();profilePhotoURL=data.secure_url;document.getElementById("profilePreview").src=profilePhotoURL;document.getElementById("profilePreview").style.display="block";document.getElementById("previewInitials").style.display="none";GCBNotify.success("Logo uploaded successfully.");}catch(error){console.log(error);GCBNotify.error("Upload failed.");}});
+document.getElementById("uploadProfileBtn").addEventListener("click",async function(){const file=document.getElementById("profilePhotoInput").files[0];if(!file){GCBNotify.warning("Please select a logo first.");return;}try{const uploaded=await uploadCloudinaryImage(file,"business-logo",businessId);profilePhotoURL=uploaded.secureUrl;logoAsset={publicId:uploaded.publicId,resourceType:uploaded.resourceType};document.getElementById("profilePreview").src=profilePhotoURL;document.getElementById("profilePreview").style.display="block";document.getElementById("previewInitials").style.display="none";GCBNotify.success("Logo uploaded successfully.");}catch(error){console.log(error);GCBNotify.error(error.message||"Upload failed.");}});
 document.getElementById("businessImagesInput").addEventListener("change", async function(){
   const files=Array.from(this.files || []);
   if(!files.length) return;
@@ -389,12 +393,9 @@ document.getElementById("businessImagesInput").addEventListener("change", async 
   if(!uploadFiles.length){ GCBNotify.warning("You can add up to 6 images."); return; }
   try{
     for(const file of uploadFiles){
-      const formData=new FormData();
-      formData.append("file",file);
-      formData.append("upload_preset","business_logos");
-      const response=await fetch("https://api.cloudinary.com/v1_1/dzpzmkhoj/image/upload",{method:"POST",body:formData});
-      const data=await response.json();
-      if(data.secure_url) businessImageURLs.push(data.secure_url);
+      const uploaded=await uploadCloudinaryImage(file,"business-gallery",businessId);
+      businessImageURLs.push(uploaded.secureUrl);
+      businessImageAssets.push({publicId:uploaded.publicId,resourceType:uploaded.resourceType});
     }
     renderBusinessImages();
     this.value="";
@@ -409,9 +410,8 @@ auth.onAuthStateChanged(async (user)=>{
   if(!user){window.location.href="login.html";return;}
 
   try{
-    const userDoc=await db.collection("users").doc(user.uid).get();
-    const role=userDoc.exists?userDoc.data().role:"";
-    const isAdmin=role==="admin"||user.email==="admin@community.business";
+    const token=await user.getIdTokenResult();
+    const isAdmin=token.claims.admin===true;
     document.getElementById("adminPanelLink").innerHTML=isAdmin?'<a href="admin.html"><i class="fa-solid fa-shield-halved"></i> Admin Panel</a>':'';
 
     if(!loadedBusinessId){
@@ -440,6 +440,8 @@ auth.onAuthStateChanged(async (user)=>{
     document.getElementById("linkedin").value=b.linkedin||"";
     profilePhotoURL=b.logoURL||b.profilePhoto||"";
     businessImageURLs=Array.isArray(b.businessImages)?b.businessImages:[];
+    businessImageAssets=Array.isArray(b.businessImageAssets)?b.businessImageAssets:[];
+    logoAsset=b.logoAsset||null;
     if(profilePhotoURL){
       document.getElementById("profilePreview").src=profilePhotoURL;
       document.getElementById("profilePreview").style.display="block";
@@ -470,7 +472,9 @@ async function saveProfile(){
       instagram:document.getElementById("instagram").value,
       linkedin:document.getElementById("linkedin").value,
       businessImages:businessImageURLs,
+      businessImageAssets,
       logoURL:profilePhotoURL,
+      logoAsset,
       ownerUID:user.uid
     };
 
